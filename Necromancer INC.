@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NECROMANCER INC. - BALANCED</title>
+    <style>
+        /* MINIMALIST UI */
+        :root {
+            --bg-dark: #000;
+            --panel-bg: #111;
+            --text-light: #fff;
+            --accent-gold: #ffd700;
+            --accent-red: #ff3333;
+            --accent-green: #33ff33;
+            --accent-blue: #33ccff;
+            --accent-purple: #9d00ff;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-dark);
+            color: var(--text-light);
+            font-family: 'Consolas', 'Courier New', monospace;
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+            font-size: 12px;
+        }
+
+        /* LAYOUT: Left Panel | Game | Right Panel */
+        
+        .side-panel {
+            flex: 1;
+            background-color: var(--panel-bg);
+            display: flex;
+            flex-direction: column;
+            min-width: 260px;
+            padding: 15px;
+            overflow-y: auto; 
+        }
+
+        #left-panel { border-right: 1px solid #333; }
+        #right-panel { border-left: 1px solid #333; }
+
+        #game-view {
+            flex: 2;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #050505;
+            position: relative;
+        }
+
+        canvas {
+            border: 2px solid #555;
+            background-color: #000;
+            image-rendering: pixelated; 
+        }
+
+        #ui-header {
+            border-bottom: 1px solid #333;
+            padding-bottom: 15px;
+            margin-bottom: 15px;
+        }
+
+        h1 { font-size: 18px; color: var(--accent-red); margin: 0 0 10px 0; text-align: center; }
+        h2 { font-size: 13px; color: #aaa; border-bottom: 1px dashed #333; padding-bottom: 3px; margin: 15px 0 8px 0; }
+
+        .stat-row { display: flex; justify-content: space-between; margin-bottom: 3px; }
+        .stat-val { font-weight: bold; color: var(--accent-green); }
+        .gold { color: var(--accent-gold); }
+        .timer { color: var(--accent-red); }
+
+        /* BUTTONS */
+        .btn {
+            background: #222;
+            color: #fff;
+            border: 1px solid #444;
+            padding: 10px;
+            cursor: pointer;
+            text-align: left;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: all 0.1s;
+            width: 100%;
+            margin-bottom: 4px;
+        }
+        
+        .btn:hover { background: #333; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; background: #1a1a1a; }
+
+        /* Equipped State Style */
+        .btn.equipped {
+            border: 1px solid var(--accent-blue);
+            background: #112233;
+        }
+        .btn.equipped::after {
+            content: "[ON]";
+            font-size: 10px;
+            color: var(--accent-blue);
+            font-weight: bold;
+        }
+
+        .unit-name { font-weight: bold; }
+        .unit-cost { color: var(--accent-gold); font-size: 11px; }
+        .ammo-stats { font-size: 10px; color: #888; display: block; margin-top: 2px; }
+
+        .notification {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            border: 2px solid var(--accent-red);
+            color: var(--accent-red);
+            padding: 20px 40px;
+            display: none;
+            z-index: 100;
+            font-size: 18px;
+        }
+        
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #111; }
+        ::-webkit-scrollbar-thumb { background: #333; }
+        ::-webkit-scrollbar-thumb:hover { background: #555; }
+    </style>
+</head>
+<body>
+
+    <div id="left-panel" class="side-panel">
+        <div id="ui-header">
+            <h1>THE ARMORY</h1>
+            <div style="font-size: 10px; color: #888; text-align: center;">
+                Equip Max: 2<br>
+                Unlock every 10 Levels.
+            </div>
+        </div>
+        <div id="ammo-list">
+            </div>
+    </div>
+
+    <div id="game-view">
+        <div id="notification" class="notification">LEVEL CLEARED!</div>
+        <canvas id="gameCanvas" width="480" height="640"></canvas>
+    </div>
+
+    <div id="right-panel" class="side-panel">
+        <div id="ui-header">
+            <h1>NECROMANCER INC.</h1>
+            <div class="stat-row">
+                <span>Gold:</span>
+                <span id="money-display" class="stat-val gold">0</span>
+            </div>
+            <div class="stat-row">
+                <span>Income:</span>
+                <span id="income-display" class="stat-val">0/s</span>
+            </div>
+            <div class="stat-row">
+                <span>Level:</span>
+                <span id="level-display" class="stat-val">1</span>
+            </div>
+            <div class="stat-row">
+                <span id="timer-label">Time Remaining:</span>
+                <span id="count-display" class="stat-val timer">0:60</span>
+            </div>
+        </div>
+
+        <div id="unit-list">
+            <h2>Summon Minions</h2>
+        </div>
+
+        <div id="upgrade-list">
+            <h2>Ritual Upgrades</h2>
+            <button id="btn-upg-health" class="btn" onclick="game.buyUpgrade('health')">
+                <span class="unit-name" id="name-health">HP (Lvl 1)</span>
+                <span class="unit-cost" id="cost-health">50g</span>
+            </button>
+            <button id="btn-upg-attack" class="btn" onclick="game.buyUpgrade('attack')">
+                <span class="unit-name" id="name-attack">DMG (Lvl 1)</span>
+                <span class="unit-cost" id="cost-attack">50g</span>
+            </button>
+            <button id="btn-upg-speed" class="btn" onclick="game.buyUpgrade('speed')">
+                <span class="unit-name" id="name-speed">SPEED (Lvl 1)</span>
+                <span class="unit-cost" id="cost-speed">100g</span>
+            </button>
+            <button id="btn-upg-greed" class="btn" onclick="game.buyUpgrade('greed')">
+                <span class="unit-name" id="name-greed">INCOME (Lvl 1)</span>
+                <span class="unit-cost" id="cost-greed">200g</span>
+            </button>
+        </div>
+        
+        <div id="sacrifice-section">
+            <h2>Sacrifice</h2>
+            <button id="btn-sacrifice" class="btn" onclick="game.sacrificeMinion()">
+                <span>Sacrifice 1st Minion</span>
+                <span class="unit-cost" id="sacrifice-refund">0g Refund</span>
+            </button>
+        </div>
+
+        <div style="margin-top:20px; text-align:center;">
+            <button class="btn" onclick="game.resetProgress()">Reset Game (Local Save Wipe)</button>
+        </div>
+    </div>
+
+    <script>
+        const CONFIG = {
+            CANVAS_WIDTH: 480,
+            CANVAS_HEIGHT: 640,
+            GRID_SIZE: 35, 
+            GRID_COLS: 10, 
+            GRID_PADDING: 40, 
+            GRID_START_Y: 50,
+            MAX_MINIONS: 30,
+            LEVEL_TRANSITION_DELAY_MS: 2000, 
+            
+            LEVEL_TIME_LIMIT_MS: 60000, 
+            MINION_REVIVE_TIME_MS: 20000,
+            
+            SACRIFICE_REFUND_PCT: 0.5,
+            PASSIVE_INCOME_FACTOR: 0.0013, 
+            POISON_DPS: 3, 
+            POISON_MAX_STACKS: 2,
+            
+            PLAYER_CLICK_DMG: 15, 
+
+            UPGRADE_COST_MULTIPLIER: 1.8, 
+            CASTLE_HP_MULTIPLIER: 1.35, 
+
+            // --- PLAYER AMMO TYPES ---
+            PLAYER_AMMO: [
+                { id: 0, name: "Bone Bolt", lvl: 1, color: '#ffffff', speed: 4, dmgMult: 1.0, desc: "Standard necrotic projectile." },
+                { id: 1, name: "Plasma Wisp", lvl: 10, color: '#00ffff', speed: 8, dmgMult: 0.8, desc: "Fast, low drag." },
+                { id: 2, name: "Heavy Iron", lvl: 20, color: '#888888', speed: 3, dmgMult: 2.5, desc: "Slow but hits hard." },
+                { id: 3, name: "Blood Needle", lvl: 30, color: '#ff0000', speed: 10, dmgMult: 1.2, desc: "Extreme velocity." },
+                { id: 4, name: "Rot Orb", lvl: 40, color: '#00ff00', speed: 5, dmgMult: 1.8, desc: "Corrosive energy." },
+                { id: 5, name: "Void Lance", lvl: 50, color: '#9933ff', speed: 6, dmgMult: 3.0, desc: "Concentrated dark matter." },
+                { id: 6, name: "Sun Shard", lvl: 60, color: '#ffff00', speed: 12, dmgMult: 2.0, desc: "Blinding speed." },
+                { id: 7, name: "Magma Core", lvl: 70, color: '#ff4500', speed: 2, dmgMult: 6.0, desc: "Massive damage, very slow." },
+                { id: 8, name: "Chaos Star", lvl: 80, color: '#ff00ff', speed: 7, dmgMult: 4.0, desc: "Unstable chaotic power." },
+                { id: 9, name: "Death's Touch", lvl: 90, color: '#000000', speed: 5, dmgMult: 10.0, desc: "The ultimate end." },
+                // BALANCED LEVEL 100 BULLET
+                { id: 10, name: "Cosmic Eraser", lvl: 100, color: '#ffffff', speed: 12, dmgMult: 15.0, desc: "Pure energy. Deadly." }
+            ],
+
+            // TURRETS
+            TURRET_SIZE: 40,
+            TURRET_BASE_HP: 150,
+            TURRET_FIRE_RATE: 60, 
+            TURRET_LEVEL_FREQUENCY: 5,
+            TURRET_PROJ_SPEED: 2.5,
+            TURRET_PROJ_DMG: 1,
+
+            UNITS: [
+                { id: 0, name: "Skeleton", cost: 10, hp: 10, dmg: 1, color: "#e0e0e0" },
+                { id: 1, name: "Zombie", cost: 25, hp: 30, dmg: 2, color: "#689f38" },
+                { id: 2, name: "Ghoul", cost: 50, hp: 20, dmg: 5, color: "#8bc34a" },
+                { id: 3, name: "Wraith", cost: 100, hp: 40, dmg: 8, color: "#03a9f4" },
+                { id: 4, name: "Vampire", cost: 250, hp: 80, dmg: 12, color: "#f44336" },
+                { id: 5, name: "Necromancer", cost: 500, hp: 60, dmg: 20, color: "#9c27b0" },
+                { id: 6, name: "Gargoyle", cost: 1000, hp: 300, dmg: 10, color: "#607d8b" },
+                { id: 7, name: "Abomination", cost: 2500, hp: 500, dmg: 30, color: "#795548" },
+                { id: 8, name: "Bone Dragon", cost: 7500, hp: 1000, dmg: 80, color: "#ff9800" },
+                { id: 9, name: "Lich King", cost: 20000, hp: 5000, dmg: 200, color: "#ffd700" }
+            ],
+            
+            // ENEMY PROJECTILES
+            PROJ_NORMAL: { type: 'normal', dmg: 1, speed: 3, color: '#fff', chance: 0.60, size: 3 }, 
+            PROJ_HEAVY: { type: 'heavy', dmg: 8, speed: 1.5, color: '#ff0000', chance: 0.15, size: 6 }, 
+            PROJ_DISRUPT: { type: 'disrupt', dmg: 0.01, speed: 6, color: '#00ffff', isDisruptor: true, chance: 0.10, size: 4 }, 
+            PROJ_SPLIT: { type: 'split', dmg: 1, speed: 3, color: '#ffff00', isSplitter: true, chance: 0.05, size: 3 }, 
+            PROJ_POISON: { type: 'poison', dmg: 0, speed: 3, color: '#689f38', isPoison: true, chance: 0.0999, size: 3 }, 
+            PROJ_EXECUTE: { type: 'execute', dmgPercent: 0.20, speed: 5, color: '#9c27b0', isExecute: true, chance: 0.0001, size: 4 },
+        };
+
+        const PROJ_TYPES = [
+            CONFIG.PROJ_NORMAL, CONFIG.PROJ_HEAVY, CONFIG.PROJ_DISRUPT,
+            CONFIG.PROJ_SPLIT, CONFIG.PROJ_POISON, CONFIG.PROJ_EXECUTE
+        ];
+
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContext();
+
+        function playSound(frequency, duration, type, volume) {
+            if (!audioCtx) return;
+            const gainNode = audioCtx.createGain();
+            gainNode.gain.setValueAtTime(volume, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            const oscillator = audioCtx.createOscillator();
+            oscillator.type = type;
+            oscillator.frequency.setValueAtTime(frequency, audioCtx.currentTime);
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.start();
+            oscillator.stop(audioCtx.currentTime + duration);
+        }
+
+        const sfx = {
+            laser: () => playSound(440, 0.1, 'sawtooth', 0.15),
+            hit: () => playSound(100, 0.05, 'square', 0.1),
+            levelup: () => playSound(880, 0.4, 'triangle', 0.2)
+        };
+
+        class Game {
+            constructor() {
+                this.canvas = document.getElementById('gameCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                
+                this.state = {
+                    money: 200, 
+                    level: 1,
+                    minions: [], 
+                    projectiles: [],
+                    castle: { hp: 100, maxHp: 100, attackTimer: 0, y: CONFIG.CANVAS_HEIGHT - 100, height: 100 }, 
+                    upgrades: { health: 1, attack: 1, speed: 1, greed: 1 },
+                    swarm: { x: CONFIG.GRID_PADDING, y: 0, direction: 1, moveTimer: 0, yDirection: 1 },
+                    isPaused: true,
+                    wipeoutTimer: null, 
+                    wipeoutTimeRemaining: 0,
+                    levelTimerRemaining: null,
+                    poisonTickTimer: 0,
+                    turrets: [],
+                    equippedAmmo: [0] 
+                };
+
+                this.lastTime = 0;
+                this.incomeTimer = 0;
+
+                this.initUnitButtons();
+                this.initAmmoButtons(); 
+                this.loadGame();
+                this.setupInputs();
+                
+                document.body.addEventListener('mousedown', this.firstInteraction, { once: true });
+                document.body.addEventListener('touchstart', this.firstInteraction, { once: true });
+
+                this.loop = this.loop.bind(this);
+                requestAnimationFrame(this.loop);
+            }
+
+            firstInteraction = () => {
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                this.state.isPaused = false;
+            }
+
+            // --- UI GENERATION ---
+            
+            initUnitButtons() {
+                const container = document.getElementById('unit-list');
+                CONFIG.UNITS.forEach(unit => {
+                    const btn = document.createElement('button');
+                    btn.className = 'btn';
+                    btn.id = `btn-unit-${unit.id}`;
+                    btn.onclick = () => this.buyUnit(unit.id);
+                    btn.innerHTML = `<span class="unit-name">${unit.name}</span><span class="unit-cost" id="cost-unit-${unit.id}">${unit.cost}g</span>`;
+                    container.appendChild(btn);
+                });
+            }
+
+            initAmmoButtons() {
+                const container = document.getElementById('ammo-list');
+                container.innerHTML = ''; 
+                CONFIG.PLAYER_AMMO.forEach(ammo => {
+                    const btn = document.createElement('button');
+                    btn.className = 'btn';
+                    btn.id = `btn-ammo-${ammo.id}`;
+                    btn.onclick = () => this.toggleAmmo(ammo.id);
+                    
+                    let html = `<div style="display:flex; flex-direction:column; align-items:flex-start;">`;
+                    html += `<span class="unit-name" style="color:${ammo.color}">${ammo.name}</span>`;
+                    html += `<span class="ammo-stats">${ammo.desc}</span>`;
+                    html += `</div>`;
+                    html += `<span class="unit-cost">Lvl ${ammo.lvl}</span>`;
+                    
+                    btn.innerHTML = html;
+                    container.appendChild(btn);
+                });
+            }
+
+            // --- DATA HELPERS ---
+
+            calculateMinionPos(idx) {
+                const col = idx % CONFIG.GRID_COLS;
+                const row = Math.floor(idx / CONFIG.GRID_COLS);
+                return { relX: col * CONFIG.GRID_SIZE, relY: row * CONFIG.GRID_SIZE };
+            }
+
+            getUnitCost(id) {
+                const base = CONFIG.UNITS[id].cost;
+                return Math.floor(base + (this.state.minions.length * (base * 0.05)));
+            }
+            
+            getUpgradeCost(type) {
+                const baseCosts = { health: 50, attack: 50, speed: 100, greed: 200 };
+                const lvl = this.state.upgrades[type];
+                return Math.floor(baseCosts[type] * Math.pow(CONFIG.UPGRADE_COST_MULTIPLIER, lvl - 1));
+            }
+
+            // --- AMMO LOGIC ---
+
+            toggleAmmo(id) {
+                const ammoDef = CONFIG.PLAYER_AMMO[id];
+                if (this.state.level < ammoDef.lvl) return; 
+
+                const index = this.state.equippedAmmo.indexOf(id);
+                
+                if (index > -1) {
+                    if (this.state.equippedAmmo.length > 1) {
+                        this.state.equippedAmmo.splice(index, 1);
+                    }
+                } else {
+                    if (this.state.equippedAmmo.length < 2) {
+                        this.state.equippedAmmo.push(id);
+                    } else {
+                        this.state.equippedAmmo.shift();
+                        this.state.equippedAmmo.push(id);
+                    }
+                }
+                this.updateUI(); 
+                this.saveGame();
+            }
+
+            // --- CORE GAME LOGIC ---
+
+            addMinion(unitId, isLoading = false) {
+                if (!isLoading && this.state.minions.length >= CONFIG.MAX_MINIONS) return;
+
+                const u = CONFIG.UNITS[unitId];
+                const idx = this.state.minions.length;
+                const pos = this.calculateMinionPos(idx);
+
+                this.state.minions.push({
+                    unitId: unitId, relX: pos.relX, relY: pos.relY,
+                    hp: u.hp * this.state.upgrades.health, maxHp: u.hp * this.state.upgrades.health,
+                    dmg: u.dmg * this.state.upgrades.attack,
+                    poisonStacks: 0, 
+                });
+
+                if(!isLoading) this.saveGame();
+                this.handleMinionCountChange();
+            }
+
+            buyUnit(id) {
+                const cost = this.getUnitCost(id);
+                if (this.state.money >= cost && this.state.minions.length < CONFIG.MAX_MINIONS) {
+                    this.state.money -= cost;
+                    this.addMinion(id);
+                    this.updateUI();
+                }
+            }
+            
+            buyUpgrade(type) {
+                const cost = this.getUpgradeCost(type);
+                if (this.state.money >= cost) {
+                    this.state.money -= cost;
+                    this.state.upgrades[type]++;
+                    
+                    this.state.minions.forEach(m => {
+                        const u = CONFIG.UNITS[m.unitId];
+                        if (type === 'health') {
+                            m.maxHp = u.hp * this.state.upgrades.health;
+                            m.hp = m.maxHp;
+                        }
+                        if (type === 'attack') {
+                            m.dmg = u.dmg * this.state.upgrades.attack;
+                        }
+                    });
+
+                    this.updateUI();
+                    this.saveGame();
+                }
+            }
+
+            sacrificeMinion() {
+                if (this.state.minions.length === 0) return;
+                
+                const sacrificedMinion = this.state.minions.shift();
+                
+                const baseCost = CONFIG.UNITS[sacrificedMinion.unitId].cost;
+                const refund = Math.floor(baseCost * CONFIG.SACRIFICE_REFUND_PCT);
+                this.state.money += refund;
+
+                this.recalcGrid();
+                this.saveGame();
+                this.updateUI();
+                this.handleMinionCountChange();
+            }
+
+            recalcGrid() {
+                this.state.minions.forEach((m, i) => {
+                    const pos = this.calculateMinionPos(i);
+                    m.relX = pos.relX;
+                    m.relY = pos.relY;
+                });
+            }
+
+            handleMinionCountChange() {
+                if (this.state.minions.length === 0) {
+                    if (!this.state.wipeoutTimer) {
+                        this.state.wipeoutTimeRemaining = CONFIG.MINION_REVIVE_TIME_MS;
+                        this.state.wipeoutTimer = setInterval(() => {
+                            this.state.wipeoutTimeRemaining -= 1000;
+                            this.updateUI();
+
+                            if (this.state.wipeoutTimeRemaining <= 0) {
+                                this.triggerGameOver("The Horde failed to respawn in time! Game Over.");
+                            }
+                        }, 1000);
+                    }
+                } else {
+                    if (this.state.wipeoutTimer) {
+                        clearInterval(this.state.wipeoutTimer);
+                        this.state.wipeoutTimer = null;
+                        this.state.wipeoutTimeRemaining = 0;
+                        this.updateUI();
+                    }
+                }
+            }
+
+            triggerGameOver(message) {
+                this.state.isPaused = true;
+                if (this.state.wipeoutTimer) clearInterval(this.state.wipeoutTimer);
+                this.state.levelTimerRemaining = 0; 
+                
+                const n = document.getElementById('notification');
+                n.innerText = message;
+                n.style.display = 'block';
+
+                setTimeout(() => {
+                    this.resetProgress();
+                }, 4000); 
+            }
+
+            // --- UPDATE LOOP ---
+
+            update(dt) {
+                if (this.state.isPaused) return;
+
+                // 1. Passive Income
+                this.incomeTimer += dt;
+                if (this.incomeTimer > 1000) {
+                    let totalValue = 0;
+                    if (this.state.minions.length > 0) {
+                        this.state.minions.forEach(m => totalValue += CONFIG.UNITS[m.unitId].cost);
+                    }
+                    const income = Math.floor(totalValue * CONFIG.PASSIVE_INCOME_FACTOR * this.state.upgrades.greed);
+                    this.state.money += income;
+                    this.updateUI();
+                    this.saveGame();
+                    this.incomeTimer = 0;
+                }
+                
+                // 2. Poison DoT
+                this.state.poisonTickTimer += dt;
+                if (this.state.poisonTickTimer > 1000) {
+                    this.state.minions.forEach(min => {
+                        if (min.poisonStacks > 0) {
+                            const dotDamage = min.poisonStacks * CONFIG.POISON_DPS;
+                            min.hp -= dotDamage;
+                        }
+                    });
+                    this.state.poisonTickTimer = 0;
+                }
+                
+                // 3. Level Timer
+                if (this.state.levelTimerRemaining !== null) {
+                    this.state.levelTimerRemaining -= dt;
+                    if (this.state.levelTimerRemaining <= 0) {
+                        this.triggerGameOver("Time limit exceeded! Must be faster. Game Over.");
+                        return;
+                    }
+                }
+                
+                // 4. Swarm Movement
+                const moveSpeedTick = Math.max(5, 80 - (this.state.upgrades.speed * 4));
+                this.state.swarm.moveTimer++;
+
+                if (this.state.swarm.moveTimer > moveSpeedTick) {
+                    this.state.swarm.moveTimer = 0;
+                    const swarmWidth = CONFIG.GRID_COLS * CONFIG.GRID_SIZE;
+                    const minX = CONFIG.GRID_PADDING;
+                    const maxX = CONFIG.CANVAS_WIDTH - swarmWidth - CONFIG.GRID_PADDING;
+                    const halfwayY = CONFIG.CANVAS_HEIGHT / 2;
+                    const startY = 0; 
+
+                    let hitEdgeX = false;
+                    let nextX = this.state.swarm.x + (10 * this.state.swarm.direction);
+                    if (this.state.swarm.direction === 1 && nextX >= maxX) hitEdgeX = true;
+                    if (this.state.swarm.direction === -1 && nextX <= minX) hitEdgeX = true;
+
+                    if (hitEdgeX) {
+                        this.state.swarm.direction *= -1;
+                        this.state.swarm.x = (this.state.swarm.direction === 1) ? minX : maxX;
+                        this.state.swarm.y += (10 * this.state.swarm.yDirection); 
+                    } else {
+                        this.state.swarm.x = nextX;
+                    }
+                    
+                    if (this.state.swarm.yDirection === 1 && this.state.swarm.y >= halfwayY) {
+                         this.state.swarm.yDirection = -1;
+                    } else if (this.state.swarm.yDirection === -1 && this.state.swarm.y <= startY) {
+                         this.state.swarm.yDirection = 1;
+                    }
+                }
+                
+                // 5. MINION FIRE (Configurable Ammo)
+                if (this.state.minions.length > 0 && Math.random() < 0.05 + (this.state.upgrades.speed * 0.01)) {
+                    const shooter = this.state.minions[Math.floor(Math.random() * this.state.minions.length)];
+                    
+                    // Pick Ammo Type
+                    const ammoId = this.state.equippedAmmo[Math.floor(Math.random() * this.state.equippedAmmo.length)];
+                    const ammoData = CONFIG.PLAYER_AMMO[ammoId];
+
+                    this.state.projectiles.push({
+                        x: this.state.swarm.x + shooter.relX + (CONFIG.GRID_SIZE / 2),
+                        y: this.state.swarm.y + shooter.relY + CONFIG.GRID_START_Y + (CONFIG.GRID_SIZE / 2),
+                        speed: ammoData.speed, 
+                        type: 'minion', 
+                        dmg: shooter.dmg * ammoData.dmgMult, 
+                        color: ammoData.color
+                    });
+                }
+
+                // 6. Turret Fire Logic
+                for (let t = this.state.turrets.length - 1; t >= 0; t--) {
+                    const turret = this.state.turrets[t];
+                    turret.attackTimer = (turret.attackTimer || 0) + 1;
+                    
+                    if (turret.attackTimer > CONFIG.TURRET_FIRE_RATE && this.state.minions.length > 0) {
+                        turret.attackTimer = 0;
+                        this.state.projectiles.push({
+                            x: turret.x + (CONFIG.TURRET_SIZE / 2), 
+                            y: turret.y - 10,
+                            speed: CONFIG.TURRET_PROJ_SPEED,
+                            type: 'turret', 
+                            dmg: CONFIG.TURRET_PROJ_DMG * this.state.level * 0.5, 
+                            color: '#aaaaaa',
+                            size: 4
+                        });
+                    }
+                }
+
+                // 7. Castle Fire Logic
+                this.state.castle.attackTimer++;
+                const castleRate = Math.max(1, 80 - (this.state.level * 3)); 
+
+                if (this.state.castle.attackTimer > castleRate && this.state.minions.length > 0) {
+                    this.state.castle.attackTimer = 0;
+                    const randomX = Math.random() * CONFIG.CANVAS_WIDTH;
+                    const roll = Math.random();
+                    let cumulativeChance = 0;
+                    let selectedConfig = null;
+                    
+                    for (const proj of PROJ_TYPES) {
+                        cumulativeChance += proj.chance;
+                        if (roll <= cumulativeChance) {
+                            selectedConfig = proj;
+                            break;
+                        }
+                    }
+                    if (!selectedConfig) selectedConfig = PROJ_TYPES[PROJ_TYPES.length - 1];
+
+                    this.state.projectiles.push({
+                        x: randomX, y: CONFIG.CANVAS_HEIGHT - 60,
+                        speed: selectedConfig.speed,
+                        type: 'castle', 
+                        dmg: selectedConfig.dmg, 
+                        color: selectedConfig.color,
+                        isDisruptor: selectedConfig.isDisruptor || false,
+                        isSplitter: selectedConfig.isSplitter || false,
+                        isPoison: selectedConfig.isPoison || false,
+                        isExecute: selectedConfig.isExecute || false,
+                        dmgPercent: selectedConfig.dmgPercent || 0,
+                        size: selectedConfig.size
+                    });
+                }
+
+                // 8. Physics
+                for (let i = this.state.projectiles.length - 1; i >= 0; i--) {
+                    const p = this.state.projectiles[i];
+
+                    if (p.type === 'turret' || p.type === 'castle') { p.y -= p.speed; } else { p.y += p.speed; }
+
+                    if (p.y < -50 || p.y > CONFIG.CANVAS_HEIGHT + 50) { this.state.projectiles.splice(i, 1); continue; }
+
+                    // Collision A: Minion hits Enemy
+                    if (p.type !== 'castle' && p.type !== 'turret') {
+                        let turretHit = false;
+                        for (let t = this.state.turrets.length - 1; t >= 0; t--) {
+                            const turret = this.state.turrets[t];
+                            if (p.x > turret.x && p.x < turret.x + CONFIG.TURRET_SIZE && p.y > turret.y && p.y < turret.y + CONFIG.TURRET_SIZE) {
+                                turret.hp -= p.dmg;
+                                this.state.projectiles.splice(i, 1);
+                                turretHit = true;
+                                if (turret.hp <= 0) {
+                                    this.state.turrets.splice(t, 1);
+                                }
+                                i--; 
+                                break;
+                            }
+                        }
+                        if (turretHit) continue; 
+
+                        const castleTopY = CONFIG.CANVAS_HEIGHT - 100;
+                        if (p.y > castleTopY) {
+                            this.state.castle.hp -= p.dmg;
+                            this.state.projectiles.splice(i, 1);
+                            if (this.state.castle.hp <= 0) this.handleLevelWin();
+                            i--;
+                        }
+                    } 
+                    // Collision B: Enemy hits Minion
+                    else if (p.type === 'castle' || p.type === 'turret') {
+                        if (p.isDisruptor) {
+                            for(let j = this.state.projectiles.length - 1; j >= 0; j--) {
+                                const mp = this.state.projectiles[j];
+                                if ((mp.type === 'minion' || mp.type === 'laser') &&
+                                    p.x > mp.x - 5 && p.x < mp.x + 5 && p.y > mp.y - 10 && p.y < mp.y + 10) {
+                                    this.state.projectiles.splice(j, 1); 
+                                    this.state.projectiles.splice(i, 1); 
+                                    i--; 
+                                    continue; 
+                                }
+                            }
+                        }
+
+                        if (p.y > this.state.swarm.y + CONFIG.GRID_START_Y) {
+                            let hit = false;
+                            for (let m = this.state.minions.length - 1; m >= 0; m--) {
+                                const min = this.state.minions[m];
+                                const mx = this.state.swarm.x + min.relX;
+                                const my = this.state.swarm.y + min.relY + CONFIG.GRID_START_Y;
+                                
+                                if (p.x > mx && p.x < mx + CONFIG.GRID_SIZE && p.y > my && p.y < my + CONFIG.GRID_SIZE) {
+                                    
+                                    let damage = 0;
+                                    if (p.isExecute) {
+                                        damage = Math.ceil(min.maxHp * p.dmgPercent);
+                                    } else if (p.isPoison) {
+                                        if (min.poisonStacks < CONFIG.POISON_MAX_STACKS) {
+                                            min.poisonStacks++;
+                                        }
+                                        damage = 0;
+                                    } else if (p.isSplitter) {
+                                        const baseDmg = p.dmg * this.state.level * 0.5;
+                                        const neighborIndices = [m, m - 1, m + 1].filter(idx => idx >= 0 && idx < this.state.minions.length);
+                                        neighborIndices.forEach(nIndex => {
+                                            const target = this.state.minions[nIndex];
+                                            if (target) target.hp -= baseDmg;
+                                        });
+                                        damage = 0; 
+                                    } else {
+                                        damage = Math.floor(p.dmg * this.state.level * 0.5);
+                                    }
+
+                                    if (damage > 0) min.hp -= damage;
+                                    hit = true;
+                                    sfx.hit();
+                                    this.state.projectiles.splice(i, 1);
+                                    i--; 
+                                    break; 
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                // Cleanup
+                for (let m = this.state.minions.length - 1; m >= 0; m--) {
+                    if (this.state.minions[m].hp <= 0) {
+                        this.state.minions.splice(m, 1);
+                        this.recalcGrid(); 
+                        this.handleMinionCountChange();
+                    }
+                }
+            }
+
+            // --- LEVEL CONTROL ---
+
+            handleLevelWin() {
+                sfx.levelup();
+                this.state.isPaused = true;
+                const n = document.getElementById('notification');
+                n.innerText = "LEVEL CLEARED!"; 
+                n.style.display = 'block';
+                setTimeout(() => {
+                    this.startNextLevel();
+                    n.style.display = 'none';
+                }, CONFIG.LEVEL_TRANSITION_DELAY_MS);
+            }
+
+            startNextLevel() {
+                this.state.level++;
+                this.state.money += this.state.level * 100;
+                
+                this.state.projectiles = [];
+                this.state.swarm.y = 0;
+                this.state.swarm.x = CONFIG.GRID_PADDING;
+                this.state.swarm.yDirection = 1; 
+                this.state.minions.forEach(m => { m.poisonStacks = 0; });
+                this.state.turrets = []; 
+
+                this.initCastle();
+                this.saveGame();
+                this.updateUI();
+                this.state.isPaused = false;
+            }
+
+            initCastle() {
+                let baseHp = 100;
+                let hpMultiplier = CONFIG.CASTLE_HP_MULTIPLIER; 
+                const hp = baseHp * Math.pow(hpMultiplier, this.state.level - 1);
+                this.state.castle.maxHp = Math.ceil(hp);
+                this.state.castle.hp = this.state.castle.maxHp;
+
+                if (this.state.level % CONFIG.TURRET_LEVEL_FREQUENCY === 0) {
+                    const T_SIZE = CONFIG.TURRET_SIZE;
+                    const T_HP = CONFIG.TURRET_BASE_HP * this.state.level;
+                    this.state.turrets.push({ x: 100, y: CONFIG.CANVAS_HEIGHT / 2, hp: T_HP, maxHp: T_HP, attackTimer: 0, size: T_SIZE, color: '#ff7f50' });
+                    this.state.turrets.push({ x: CONFIG.CANVAS_WIDTH - 100 - T_SIZE, y: CONFIG.CANVAS_HEIGHT / 2, hp: T_HP, maxHp: T_HP, attackTimer: 0, size: T_SIZE, color: '#ff7f50' });
+                }
+                this.state.levelTimerRemaining = CONFIG.LEVEL_TIME_LIMIT_MS;
+            }
+
+            // --- DRAWING ---
+
+            drawMinionDesign(ctx, min, x, y, size, color) {
+                const id = min.unitId; const halfSize = size / 2;
+                ctx.fillStyle = color;
+                switch(id) {
+                    case 0: ctx.fillRect(x + halfSize - 8, y + 5, 16, 16); ctx.fillStyle = '#000'; ctx.fillRect(x + halfSize - 6, y + 8, 4, 4); ctx.fillRect(x + halfSize + 2, y + 8, 4, 4); ctx.fillRect(x + halfSize - 4, y + 15, 8, 2); break;
+                    case 1: ctx.fillRect(x + 2, y + 5, size - 4, size - 5); ctx.fillRect(x + halfSize - 8, y, 16, 8); ctx.fillStyle = '#f00'; ctx.fillRect(x + halfSize - 2, y + 3, 4, 4); break;
+                    case 2: ctx.fillRect(x + halfSize - 4, y, 8, size); ctx.fillRect(x, y + 5, size, 8); ctx.fillStyle = '#aaa'; ctx.fillRect(x, y + 15, 5, 5); ctx.fillRect(x + size - 5, y + 15, 5, 5); break;
+                    case 3: ctx.beginPath(); ctx.moveTo(x + halfSize, y); ctx.lineTo(x, y + size); ctx.lineTo(x + size, y + size); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x + halfSize - 4, y + halfSize - 2, 8, 4); break;
+                    case 4: ctx.fillRect(x + halfSize - 6, y + 5, 12, 20); ctx.fillRect(x + halfSize - 4, y + 2, 8, 8); ctx.fillStyle = '#770000'; ctx.beginPath(); ctx.moveTo(x + halfSize - 6, y + 10); ctx.lineTo(x, y + 5); ctx.lineTo(x, y + 25); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(x + halfSize + 6, y + 10); ctx.lineTo(x + size, y + 5); ctx.lineTo(x + size, y + 25); ctx.closePath(); ctx.fill(); break;
+                    case 5: ctx.fillRect(x + 5, y, size - 10, size - 5); ctx.fillRect(x + halfSize - 4, y - 5, 8, 8); ctx.fillStyle = '#888'; ctx.fillRect(x + halfSize - 1, y, 2, size); break;
+                    case 6: ctx.fillRect(x + 2, y + 5, size - 4, size - 5); ctx.fillRect(x + halfSize - 10, y, 20, 8); ctx.fillStyle = '#000'; ctx.fillRect(x + halfSize - 6, y + 3, 4, 2); ctx.fillRect(x + halfSize + 2, y + 3, 4, 2); break;
+                    case 7: ctx.fillRect(x, y, size, size); ctx.fillStyle = '#f00'; ctx.fillRect(x + halfSize - 5, y + halfSize - 5, 10, 10); break;
+                    case 8: ctx.fillRect(x + halfSize - 10, y + halfSize - 5, 20, 10); ctx.fillRect(x + halfSize - 15, y + 8, 30, 4); ctx.fillRect(x + halfSize - 4, y, 8, 5); break;
+                    case 9: ctx.fillRect(x + halfSize - 5, y + 10, 10, 15); ctx.fillRect(x + halfSize - 8, y + 5, 16, 5); ctx.fillStyle = '#fff'; ctx.fillRect(x + halfSize - 1, y, 2, 2); break;
+                }
+                if (min.poisonStacks > 0) { 
+                    ctx.fillStyle = CONFIG.PROJ_POISON.color;
+                    if (min.poisonStacks === 1) ctx.fillRect(x, y + size - 2, size, 2);
+                    else if (min.poisonStacks === 2) ctx.fillRect(x, y + size - 4, size, 4);
+                }
+            }
+
+            drawCastle(ctx, castleState) {
+                const W = CONFIG.CANVAS_WIDTH; const H = CONFIG.CANVAS_HEIGHT; const BASE_Y = H - 100;
+                ctx.fillStyle = "#444"; ctx.fillRect(0, BASE_Y, W, 100);
+                ctx.fillStyle = "#777"; ctx.fillRect(W / 2 - 50, H - 180, 100, 80);
+                ctx.fillStyle = "#333"; ctx.fillRect(W / 2 - 35, H - 165, 15, 25); ctx.fillRect(W / 2 + 20, H - 165, 15, 25);
+                ctx.fillStyle = "#555";
+                for (let i = 0; i < W / 10; i++) { if (i % 2 === 0) ctx.fillRect(i * 10, BASE_Y - 10, 5, 10); } 
+                
+                const hpPct = Math.max(0, castleState.hp / castleState.maxHp);
+                const barY = H - 15; const barX = W / 2 - 100;
+                ctx.fillStyle = "#fff"; ctx.fillText("CASTLE HP", barX, barY - 10);
+                ctx.fillStyle = "red"; ctx.fillRect(barX, barY, 200, 8);
+                ctx.fillStyle = "#33ff33"; ctx.fillRect(barX, barY, 200 * hpPct, 8);
+            }
+            
+            drawTurrets(ctx) {
+                this.state.turrets.forEach(t => {
+                    const tSize = CONFIG.TURRET_SIZE;
+                    const hpPct = Math.max(0, t.hp / t.maxHp);
+                    ctx.fillStyle = t.color; ctx.fillRect(t.x, t.y, tSize, tSize);
+                    ctx.fillStyle = '#000'; ctx.fillRect(t.x + tSize / 4, t.y + tSize / 4, tSize / 2, tSize / 2); 
+                    const barW = tSize; const barH = 3;
+                    ctx.fillStyle = "red"; ctx.fillRect(t.x, t.y - barH - 2, barW, barH);
+                    ctx.fillStyle = "yellow"; ctx.fillRect(t.x, t.y - barH - 2, barW * hpPct, barH);
+                });
+            }
+
+            draw() {
+                this.ctx.fillStyle = "#050505"; this.ctx.fillRect(0, 0, CONFIG.CANVAS_WIDTH, CONFIG.CANVAS_HEIGHT);
+                this.drawCastle(this.ctx, this.state.castle);
+                this.drawTurrets(this.ctx); 
+
+                if (this.state.wipeoutTimer) {
+                    const time = Math.ceil(this.state.wipeoutTimeRemaining / 1000);
+                    this.ctx.fillStyle = 'red'; this.ctx.font = '24px Courier New'; this.ctx.textAlign = 'center';
+                    this.ctx.fillText(`DOOM: ${time}`, CONFIG.CANVAS_WIDTH / 2, CONFIG.CANVAS_HEIGHT / 2 + 50);
+                    this.ctx.textAlign = 'left';
+                }
+
+                this.state.minions.forEach(m => {
+                    const x = this.state.swarm.x + m.relX; const y = this.state.swarm.y + m.relY + CONFIG.GRID_START_Y;
+                    if (y > CONFIG.CANVAS_HEIGHT) return;
+                    const unitData = CONFIG.UNITS[m.unitId];
+                    this.drawMinionDesign(this.ctx, m, x, y, CONFIG.GRID_SIZE - 4, unitData.color); 
+                    const hpPct = m.hp / m.maxHp;
+                    const barWidth = CONFIG.GRID_SIZE; const barHeight = 3; const barY = y - barHeight - 2;
+                    this.ctx.fillStyle = "#444"; this.ctx.fillRect(x, barY, barWidth, barHeight);
+                    this.ctx.fillStyle = hpPct > 0.5 ? "#0f0" : hpPct > 0.25 ? "#ffa500" : "#f00";
+                    this.ctx.fillRect(x, barY, barWidth * hpPct, barHeight);
+                });
+
+                this.state.projectiles.forEach(p => {
+                    this.ctx.fillStyle = p.color; 
+                    if (p.type === 'laser') this.ctx.fillRect(p.x - 2, p.y - 20, 4, 20); 
+                    else if (p.type === 'minion') this.ctx.fillRect(p.x - 2, p.y - 5, 4, 10);
+                    else if (p.type === 'castle' || p.type === 'turret') {
+                         this.ctx.beginPath(); this.ctx.arc(p.x, p.y, p.size || 3, 0, Math.PI*2); this.ctx.fill();
+                    }
+                });
+            }
+
+            loop(t) {
+                const dt = t - this.lastTime; this.lastTime = t;
+                this.update(dt); this.draw(); requestAnimationFrame(this.loop);
+            }
+            
+            // --- PERSISTENCE ---
+
+            setupInputs() {
+                this.canvas.addEventListener('click', (e) => {
+                    if (this.state.isPaused) return;
+                    const rect = this.canvas.getBoundingClientRect();
+                    const scaleX = this.canvas.width / rect.width;
+                    const x = (e.clientX - rect.left) * scaleX;
+                    
+                    // NEW: Fire using EQUIPPED ammo stats
+                    const ammoId = this.state.equippedAmmo[0]; // Use first slot
+                    const ammoData = CONFIG.PLAYER_AMMO[ammoId];
+
+                    this.state.projectiles.push({
+                        x: x, y: 0, 
+                        speed: ammoData.speed, 
+                        type: 'minion', // Treat as minion projectile for collision
+                        dmg: CONFIG.PLAYER_CLICK_DMG * ammoData.dmgMult, 
+                        color: ammoData.color
+                    });
+                    sfx.laser();
+                });
+            }
+
+            saveGame() { 
+                const data = {
+                    money: this.state.money, level: this.state.level,
+                    upgrades: this.state.upgrades,
+                    minions: this.state.minions.map(m => ({ unitId: m.unitId, poisonStacks: m.poisonStacks })),
+                    turrets: this.state.turrets.map(t => ({ x: t.x, y: t.y, hp: t.hp, maxHp: t.maxHp })),
+                    equippedAmmo: this.state.equippedAmmo
+                };
+                localStorage.setItem('theHordeLegions', JSON.stringify(data));
+            }
+
+            loadGame() { 
+                const saved = localStorage.getItem('theHordeLegions');
+                if (saved) {
+                    try {
+                        const d = JSON.parse(saved);
+                        this.state.money = d.money === undefined ? 200 : d.money; 
+                        this.state.level = d.level || 1;
+                        this.state.upgrades = d.upgrades || this.state.upgrades;
+                        if(d.equippedAmmo) this.state.equippedAmmo = d.equippedAmmo;
+
+                        if (d.minions) { 
+                            d.minions.forEach(m => {
+                                const u = CONFIG.UNITS[m.unitId];
+                                this.state.minions.push({
+                                    unitId: m.unitId, relX: 0, relY: 0, 
+                                    hp: u.hp * this.state.upgrades.health, maxHp: u.hp * this.state.upgrades.health,
+                                    dmg: u.dmg * this.state.upgrades.attack, poisonStacks: 0, 
+                                });
+                            });
+                            this.recalcGrid();
+                        }
+                        if (d.turrets) {
+                             this.state.turrets = d.turrets.map(t => ({
+                                x: t.x, y: t.y, hp: t.hp, maxHp: t.maxHp, attackTimer: 0, size: CONFIG.TURRET_SIZE, color: '#ff7f50'
+                             }));
+                        }
+                    } catch(e) { console.log("Save corrupted"); this.state.money = 200; }
+                } else {
+                    this.state.money = 200;
+                }
+                this.initCastle();
+                this.updateUI();
+            }
+
+            resetProgress() {
+                localStorage.removeItem('theHordeLegions');
+                location.reload();
+            }
+
+            updateUI() {
+                document.getElementById('money-display').innerText = Math.floor(this.state.money);
+                document.getElementById('level-display').innerText = this.state.level;
+                
+                if (this.state.levelTimerRemaining !== null) {
+                    const totalSeconds = Math.max(0, Math.ceil(this.state.levelTimerRemaining / 1000));
+                    const minutes = Math.floor(totalSeconds / 60);
+                    const seconds = totalSeconds % 60;
+                    document.getElementById('count-display').innerText = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+                    document.getElementById('timer-label').innerText = "Time Remaining:";
+                } else if (this.state.wipeoutTimer) {
+                    const seconds = Math.ceil(this.state.wipeoutTimeRemaining / 1000);
+                    document.getElementById('count-display').innerText = `Rescue: ${seconds}s`;
+                    document.getElementById('timer-label').innerText = "Minion Status:";
+                }
+
+                let totalValue = 0;
+                if (this.state.minions.length > 0) {
+                    this.state.minions.forEach(m => totalValue += CONFIG.UNITS[m.unitId].cost);
+                }
+                const incomePerSec = Math.floor(totalValue * CONFIG.PASSIVE_INCOME_FACTOR * this.state.upgrades.greed);
+                document.getElementById('income-display').innerText = `${incomePerSec}/s`;
+
+                const sacrificeBtn = document.getElementById('btn-sacrifice');
+                const firstMinion = this.state.minions[0];
+                
+                if (firstMinion) {
+                    const baseCost = CONFIG.UNITS[firstMinion.unitId].cost;
+                    const refund = Math.floor(baseCost * CONFIG.SACRIFICE_REFUND_PCT);
+                    document.getElementById('sacrifice-refund').innerText = `${refund}g Refund (${CONFIG.UNITS[firstMinion.unitId].name})`;
+                    sacrificeBtn.disabled = false;
+                } else {
+                    document.getElementById('sacrifice-refund').innerText = `0g Refund`;
+                    sacrificeBtn.disabled = true;
+                }
+
+                // Update Ammo Buttons
+                CONFIG.PLAYER_AMMO.forEach(ammo => {
+                    const btn = document.getElementById(`btn-ammo-${ammo.id}`);
+                    if (!btn) return;
+                    if (this.state.level < ammo.lvl) {
+                        btn.disabled = true;
+                        btn.style.opacity = '0.3';
+                    } else {
+                        btn.disabled = false;
+                        btn.style.opacity = '1';
+                        // Check if equipped
+                        if (this.state.equippedAmmo.includes(ammo.id)) {
+                            btn.classList.add('equipped');
+                        } else {
+                            btn.classList.remove('equipped');
+                        }
+                    }
+                });
+
+                const upgradeMap = { health: "HP", attack: "DMG", speed: "SPEED", greed: "INCOME" };
+                ['health', 'attack', 'speed', 'greed'].forEach(type => {
+                    const lvl = this.state.upgrades[type];
+                    const cost = this.getUpgradeCost(type);
+                    document.getElementById(`name-${type}`).innerText = `${upgradeMap[type]} (Lvl ${lvl})`;
+                    document.getElementById(`cost-${type}`).innerText = cost + 'g';
+                    document.getElementById(`btn-upg-${type}`).disabled = this.state.money < cost;
+                });
+
+                CONFIG.UNITS.forEach(u => {
+                    const cost = this.getUnitCost(u.id);
+                    const btn = document.getElementById(`btn-unit-${u.id}`);
+                    btn.disabled = this.state.money < cost || this.state.minions.length >= CONFIG.MAX_MINIONS;
+                    document.getElementById(`cost-unit-${u.id}`).innerText = cost + 'g';
+                });
+            }
+        }
+
+        const game = new Game();
+    </script>
+</body>
+</html>
